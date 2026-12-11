@@ -1,0 +1,179 @@
+
+CREATE DATABASE ewu_parking;
+USE ewu_parking;
+
+CREATE TABLE users (
+    user_id INT AUTO_INCREMENT PRIMARY KEY,
+    ewu_id VARCHAR(50) UNIQUE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    role ENUM('Admin', 'Student', 'Faculty', 'Guard') NOT NULL
+) ENGINE=InnoDB;
+
+
+CREATE TABLE parking_zones (
+    zone_id INT AUTO_INCREMENT PRIMARY KEY,
+    zone_name VARCHAR(100) NOT NULL,
+    vehicle_type ENUM('Car', 'Bike') NOT NULL
+) ENGINE=InnoDB;
+
+
+CREATE TABLE vehicles (
+    vehicle_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    vehicle_type ENUM('Car', 'Bike') NOT NULL,
+    registration_number VARCHAR(50) UNIQUE NOT NULL,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+
+CREATE TABLE parking_slots (
+    slot_id INT AUTO_INCREMENT PRIMARY KEY,
+    zone_id INT NOT NULL,
+    slot_number VARCHAR(20) NOT NULL,
+
+    slot_status ENUM(
+        'Available',
+        'Booked',
+        'Occupied',
+        'Exit Pending',
+        'Unavailable'
+    ) NOT NULL DEFAULT 'Available',
+
+    UNIQUE (zone_id, slot_number),
+
+    FOREIGN KEY (zone_id)
+        REFERENCES parking_zones(zone_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE bookings (
+    booking_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    vehicle_id INT NOT NULL,
+    slot_id INT NOT NULL,
+    booking_date DATE NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+
+    booking_status ENUM(
+        'Booked',
+        'Active',
+        'Exit Pending',
+        'Completed',
+        'Cancelled'
+    ) DEFAULT 'Booked',
+
+    actual_entry_time DATETIME NULL,
+    actual_exit_time DATETIME NULL,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id),
+
+    FOREIGN KEY (vehicle_id)
+        REFERENCES vehicles(vehicle_id),
+
+    FOREIGN KEY (slot_id)
+        REFERENCES parking_slots(slot_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE notifications (
+    notification_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    booking_id INT NOT NULL,
+    event_type VARCHAR(50) NOT NULL,
+    message TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    is_read TINYINT(1) DEFAULT 0,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id),
+
+    FOREIGN KEY (booking_id)
+        REFERENCES bookings(booking_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE user_audit (
+    audit_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    ewu_id VARCHAR(50),
+    name VARCHAR(100),
+    email VARCHAR(100),
+    role VARCHAR(20),
+    action_type VARCHAR(20),
+    action_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+
+INSERT INTO parking_zones (zone_name, vehicle_type)
+VALUES
+('Car Parking Zone', 'Car'),
+('Bike Parking Zone', 'Bike');
+
+DELIMITER //
+
+CREATE TRIGGER after_user_delete
+AFTER DELETE ON users
+FOR EACH ROW
+BEGIN
+    INSERT INTO user_audit (
+        user_id,
+        ewu_id,
+        name,
+        email,
+        role,
+        action_type
+    )
+    VALUES (
+        OLD.user_id,
+        OLD.ewu_id,
+        OLD.name,
+        OLD.email,
+        OLD.role,
+        'DELETE'
+    );
+END //
+
+DELIMITER ;
+
+DELIMITER //
+
+CREATE PROCEDURE get_user_bookings(
+    IN p_user_id INT
+)
+BEGIN
+    SELECT
+        b.booking_id,
+        u.ewu_id,
+        u.name,
+        v.vehicle_type,
+        v.registration_number,
+        pz.zone_name,
+        ps.slot_number,
+        b.booking_date,
+        b.start_time,
+        b.end_time,
+        b.booking_status,
+        b.actual_entry_time,
+        b.actual_exit_time
+    FROM bookings b
+    JOIN users u
+        ON b.user_id = u.user_id
+    JOIN vehicles v
+        ON b.vehicle_id = v.vehicle_id
+    JOIN parking_slots ps
+        ON b.slot_id = ps.slot_id
+    JOIN parking_zones pz
+        ON ps.zone_id = pz.zone_id
+    WHERE b.user_id = p_user_id
+    ORDER BY b.booking_date DESC, b.start_time DESC;
+END //
+
+DELIMITER ;
+
